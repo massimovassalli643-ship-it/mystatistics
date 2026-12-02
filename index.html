@@ -258,6 +258,24 @@
   .voice-badge.on { color: #2ed573; background: rgba(46,213,115,0.13); }
   .voice-badge.wait { color: #7fb8ff; background: rgba(127,184,255,0.15); }
   .voice-badge.off { color: #ffd23f; background: rgba(255,210,63,0.15); }
+  /* v3.52: avviso ben visibile (iPad scollegato / comandi da recuperare) */
+  .voice-alert { position: fixed; left: 12px; right: 12px; top: calc(8px + env(safe-area-inset-top)); z-index: 90; display: none; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; color: #fff; border: 2px solid #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.55); }
+  .voice-alert.active { display: flex; }
+  .voice-alert.offline { background: #D8232A; animation: voice-alert-pulse 1.2s ease-in-out infinite; }
+  .voice-alert.late { background: #9a5b00; }
+  .voice-alert-text { flex: 1; font-size: 18px; font-weight: 800; line-height: 1.3; }
+  .voice-alert-text small { display: block; font-size: 13px; font-weight: 600; margin-top: 2px; }
+  .voice-alert button { min-height: 48px; min-width: 48px; padding: 10px 18px; border-radius: 10px; font-size: 15px; font-weight: 800; background: #fff; color: #0F1F4D; white-space: nowrap; }
+  .voice-alert button.close { background: rgba(0,0,0,0.3); color: #fff; padding: 10px; }
+  @keyframes voice-alert-pulse { 50% { box-shadow: 0 0 0 8px rgba(216,35,42,0.45); } }
+  .voice-late-row { background: rgba(0,0,0,0.25); border-radius: 10px; padding: 12px; margin-bottom: 10px; font-size: 14px; line-height: 1.4; }
+  .voice-late-row b { display: block; font-size: 15px; }
+  .voice-late-row small { display: block; font-size: 12px; color: #b8d4ed; }
+  .voice-late-row .warn { color: #ffd23f; font-size: 12px; font-weight: 700; margin-top: 4px; }
+  .voice-late-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .voice-late-actions .modal-input { width: 80px; min-height: 48px; }
+  .voice-late-actions .modal-btn { padding: 10px 16px; }
+  .voice-late-actions .modal-btn.cancel { margin-left: auto; }
   .voice-toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 150; display: none; align-items: center; gap: 14px; max-width: min(720px, calc(100vw - 32px)); padding: 14px 16px 14px 18px; border-radius: 14px; background: #0f2150; border: 2px solid #2ed573; box-shadow: 0 10px 30px rgba(0,0,0,0.5); color: #fff; }
   .voice-toast.active { display: flex; }
   .voice-toast.error { border-color: #ff4757; }
@@ -1007,6 +1025,23 @@
   <button class="close" onclick="hideVoiceToast()" title="Chiudi">✕</button>
 </div>
 
+<div class="voice-alert" id="voice-alert" role="alert">
+  <div class="voice-alert-text" id="voice-alert-text"></div>
+  <button id="voice-alert-review" onclick="openVoiceLateModal()">Rivedi</button>
+  <button class="close" onclick="dismissVoiceAlert()" title="Nascondi">✕</button>
+</div>
+
+<div class="modal-overlay" id="voice-late-modal">
+  <div class="modal" style="max-width: 640px;">
+    <div class="modal-title">🎙️ Comandi del Watch da recuperare</div>
+    <div style="font-size:13px;color:#b8d4ed;margin-bottom:12px;line-height:1.4;">Dettati mentre l'iPad non riceveva. Controlla che non siano già stati inseriti a mano, poi scegli uno per uno.</div>
+    <div id="voice-late-list"></div>
+    <div class="modal-footer">
+      <button class="modal-btn cancel" onclick="closeModal('voice-late-modal'); renderVoiceAlert();">Chiudi</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="settings-modal">
   <div class="modal">
     <div class="modal-title">⚙️ Impostazioni</div>
@@ -1048,9 +1083,9 @@
 /* ==================== CONFIG ==================== */
 // Versione del frontend: va aggiornata ad OGNI modifica di index.html (vedi PROGRESS.md).
 // checkVersions() la confronta con quella online leggendo questa stessa riga.
-const APP_VERSION = '3.51';
+const APP_VERSION = '3.52';
 // Versione minima del backend (BACKEND_VERSION in backend/Code.gs) richiesta da questo frontend
-const BACKEND_MIN_VERSION = '6.4';
+const BACKEND_MIN_VERSION = '6.6';
 const STORAGE_KEY = 'mystatistics_matches_v2';
 const PERIODS = ['1° tempo', '2° tempo', '1° supplementare', '2° supplementare', 'Partita conclusa'];
 const PERIOD_OFFSETS = [0, 45, 90, 105, 120];
@@ -2180,6 +2215,7 @@ function startTimer(fromTs) {
   state.timer.running = true;
   state.timer.startTimestamp = fromTs || Date.now();
   state.timer.intervalId = setInterval(() => updateTimerDisplay(), 250);
+  if (!fromTs) logClock();   // un ripristino e' gia' nel registro
   const btn = document.getElementById('timer-toggle');
   btn.textContent = '⏸ Pausa';
   btn.className = 'timer-btn pause';
@@ -2194,6 +2230,7 @@ function stopTimer() {
   if (state.currentMatch) {
     state.currentMatch.timer.elapsedMs = state.timer.elapsedMs;
     state.currentMatch.timer.runningSince = null;
+    logClock();
     persistCurrent();
   }
   const btn = document.getElementById('timer-toggle');
@@ -2210,6 +2247,7 @@ function nextPeriod() {
     state.currentMatch.timer.periodIndex = state.timer.periodIndex;
     state.currentMatch.timer.elapsedMs = 0;
     state.currentMatch.timer.runningSince = null;
+    logClock();
     persistCurrent();
   }
   syncStoppageInput();
@@ -2220,6 +2258,19 @@ function currentElapsedMs() {
   let ms = state.timer.elapsedMs;
   if (state.timer.running && state.timer.startTimestamp) ms += Date.now() - state.timer.startTimestamp;
   return ms;
+}
+/* v3.52: registro di avvii, pause e cambi di periodo: serve a sapere che minuto
+   era quando e' stato dettato un comando recuperato dopo */
+function logClock() {
+  const m = state.currentMatch;
+  if (!m || !m.timer || state.timer.matchId !== m.id) return;
+  (m.timer.log = m.timer.log || []).push({ t: Date.now(), p: state.timer.periodIndex, ms: currentElapsedMs(), run: state.timer.running });
+}
+/* Periodo e minuto del periodo all'istante `ts`; null se il registro non lo copre */
+function clockAt(m, ts) {
+  const e = ((m.timer && m.timer.log) || []).filter(x => x.t <= ts).pop();
+  if (!e || e.p >= PERIODS.length - 1) return null;
+  return { period: e.p, periodMinute: Math.floor((e.ms + (e.run ? ts - e.t : 0)) / 60000) };
 }
 /* Minuti di recupero dichiarati per il periodo corrente */
 function currentStoppageMin() {
@@ -2712,29 +2763,51 @@ function eventCardHtml(e, compact) {
 const VOICE_POLL_MS = 4000;
 const VOICE_UNDO_MS = 8000;
 const VOICE_ERROR_MS = 12000;
+const VOICE_TIMEOUT_MS = 15000;      // v3.52: una richiesta appesa non blocca i giri successivi
+const VOICE_OFFLINE_MS = 20000;      // senza risposta per piu' di cosi': avviso grande
+const VOICE_LATE_POLL_MS = 30000;    // partita conclusa: si cercano solo i comandi da recuperare
+const VOICE_DUP_MINUTES = 5;         // evento dello stesso tipo cosi' vicino: avviso "gia' inserito?"
 const VOICE_TOKEN_KEY = 'mystatistics_voice_token';
 const VOICE_ON_KEY = 'mystatistics_voice_on';
 const VOICE_DONE_KEY = 'mystatistics_voice_done';
 const VOICE_DONE_MAX = 200;
 const VOICE_OUR_TEAM = OUR_TEAM_NAME;       // "fiamma" = la nostra squadra; "avversario" = l'altra
 const VOICE_UNKNOWN_PLAYER = 'Non indicata'; // avversaria senza numero ("gol avversario azione")
-let voice = { busy: false, lastOkAt: null, lastError: '', last: null, pendingAck: [], toast: null, toastTimer: null };
+let voice = { busy: false, lastOkAt: null, lastError: '', last: null, pendingAck: [], toast: null, toastTimer: null,
+  since: null, offlineSince: null, hidden: '', late: [], lateMatch: null };
 
 function voiceToken() { return localStorage.getItem(VOICE_TOKEN_KEY) || ''; }
 function voiceEnabled() { return localStorage.getItem(VOICE_ON_KEY) === '1' && !!voiceToken() && !!getSheetsUrl(); }
-function voiceListening() {
+/* 'live' = partita in corso a schermo; 'late' = partita conclusa (riepilogo o
+   modifica): non si applica nulla, si offrono solo i comandi da recuperare */
+function voiceMode() {
   const m = state.currentMatch;
-  return voiceEnabled() && !!m && !m.completed && document.getElementById('match-screen').classList.contains('active');
+  if (!voiceEnabled() || !m) return null;
+  const on = id => document.getElementById(id).classList.contains('active');
+  if (!m.completed) return on('match-screen') ? 'live' : null;
+  return on('match-screen') || on('summary-screen') ? 'late' : null;
 }
+function voiceListening() { return voiceMode() === 'live'; }
 
 async function voiceCall(body, url, token) {
-  const res = await fetch(url || getSheetsUrl(), {
-    method: 'POST',
-    redirect: 'follow',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(Object.assign({ token: token || voiceToken() }, body))
-  });
-  const data = await res.json();
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), VOICE_TIMEOUT_MS);
+  let data;
+  try {
+    const res = await fetch(url || getSheetsUrl(), {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ token: token || voiceToken() }, body)),
+      signal: abort.signal
+    });
+    data = await res.json();
+  } catch (e) {
+    if (abort.signal.aborted) throw new Error('nessuna risposta in ' + (VOICE_TIMEOUT_MS / 1000) + ' s');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   if (!data || !data.ok) throw new Error((data && data.error) || 'risposta inattesa dal backend');
   return data;
 }
@@ -2749,15 +2822,25 @@ function voiceSaveDone(res) {
 }
 
 async function voiceTick() {
-  if (!voiceListening()) { renderVoiceBadge(); return; }
-  if (voice.busy || document.visibilityState !== 'visible') return;
-  if (document.querySelector('.modal-overlay.active')) { renderVoiceBadge('wait'); return; }
+  const mode = voiceMode();
+  const matchId = state.currentMatch && state.currentMatch.id;
+  if (voice.lateMatch !== matchId) { voice.late = []; voice.lateMatch = matchId; voice.lastOkAt = null; voice.hidden = ''; }
+  // fuori ascolto, in background o con una finestra aperta il tempo senza risposta non conta
+  if (!mode) { voice.since = voice.offlineSince = null; renderVoiceBadge(); renderVoiceAlert(); return; }
+  if (document.visibilityState !== 'visible') { voice.since = null; return; }
+  if (document.querySelector('.modal-overlay.active')) { voice.since = null; renderVoiceBadge('wait'); renderVoiceAlert(); return; }
+  if (!voice.since) voice.since = Date.now();
+  if (voice.busy) return;
+  if (mode === 'late' && voice.lastOkAt && !voice.lastError && Date.now() - voice.lastOkAt < VOICE_LATE_POLL_MS) { voice.since = Date.now(); return; }
   voice.busy = true;
   try {
     await voiceFlushAck();
-    const data = await voiceCall({ action: 'voicePoll' });
-    voice.lastOkAt = Date.now();
+    const data = await voiceCall({ action: 'voicePoll', late: true });
+    voice.lastOkAt = voice.since = Date.now();
     voice.lastError = '';
+    voice.offlineSince = null;
+    if (!state.currentMatch || state.currentMatch.id !== matchId) return;
+    voiceSetLate(data.late || []);
     for (const c of data.commands || []) {
       // una finestra aperta nel frattempo: il resto aspetta il giro successivo
       if (!voiceListening() || document.querySelector('.modal-overlay.active')) break;
@@ -2769,7 +2852,126 @@ async function voiceTick() {
   } finally {
     voice.busy = false;
     renderVoiceBadge();
+    renderVoiceAlert();
   }
+}
+
+/* ---- v3.52: avviso grande e recupero dei comandi persi ---- */
+function voiceSetLate(list) {
+  const m = state.currentMatch;
+  const done = voiceDoneList();
+  voice.late = list.filter(c => {
+    // solo i comandi dettati durante QUESTA partita
+    if (c.ts < m.createdAt || (m.completed && m.endedAt && c.ts > m.endedAt + 5 * 60000)) return false;
+    const d = done.find(x => x.id === c.id);
+    if (!d) return true;
+    if (!voice.pendingAck.some(x => x.id === d.id)) voice.pendingAck.push(d);   // conferma persa: si rimanda
+    return false;
+  }).sort((a, b) => a.ts - b.ts);
+}
+
+function renderVoiceAlert() {
+  const box = document.getElementById('voice-alert');
+  const mode = voiceMode();
+  if (mode === 'live' && voice.since && Date.now() - voice.since >= VOICE_OFFLINE_MS && !voice.offlineSince) {
+    voice.offlineSince = voice.since;
+  }
+  let kind = '', html = '';
+  if (mode === 'live' && voice.offlineSince) {
+    kind = 'offline';
+    html = "📵 L'iPad NON riceve i comandi del Watch da " + fmtClock(Date.now() - voice.offlineSince) +
+      "<small>Ricollega l'hotspot dell'iPhone (Wi-Fi). Il ✅ sul Watch non basta: l'evento qui non arriva.</small>";
+  } else if (mode && voice.late.length) {
+    kind = 'late';
+    html = '🎙️ ' + voice.late.length + (voice.late.length === 1 ? ' comando del Watch' : ' comandi del Watch') + ' da recuperare' +
+      '<small>Nessuno viene registrato senza la tua conferma.</small>';
+  }
+  // ✕ nasconde quell'avviso: torna al prossimo scollegamento o con altri comandi
+  const key = kind === 'offline' ? 'offline' + voice.offlineSince : kind ? 'late' + voice.late.map(c => c.id).join() : '';
+  const show = !!kind && voice.hidden !== key && !document.querySelector('.modal-overlay.active');
+  box.dataset.key = key;
+  box.className = 'voice-alert' + (show ? ' active ' + kind : '');
+  if (!show) return;
+  document.getElementById('voice-alert-text').innerHTML = html;
+  document.getElementById('voice-alert-review').style.display = kind === 'late' ? '' : 'none';
+}
+function dismissVoiceAlert() {
+  voice.hidden = document.getElementById('voice-alert').dataset.key;
+  renderVoiceAlert();
+}
+
+function openVoiceLateModal() {
+  renderVoiceLateList();
+  document.getElementById('voice-late-modal').classList.add('active');
+  renderVoiceAlert();
+}
+
+function renderVoiceLateList() {
+  const m = state.currentMatch;
+  const list = document.getElementById('voice-late-list');
+  if (!voice.late.length) { list.innerHTML = '<div class="events-empty">Nessun comando da recuperare</div>'; return; }
+  list.innerHTML = voice.late.map((c, i) => {
+    const type = (c.command || {}).type;
+    const at = clockAt(m, c.ts);
+    const minute = at ? at.periodMinute + PERIOD_OFFSETS[at.period] : '';
+    const time = new Date(c.ts).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    const near = minute === '' ? [] : m.events.filter(e => e.type === type && Math.abs(e.minute - minute) <= VOICE_DUP_MINUTES);
+    const warn = near.map(e => '<div class="warn">⚠️ Già in elenco al ' + e.minute + "': " + escapeHtml(eventPlainLabel(e)) + '</div>').join('');
+    return '<div class="voice-late-row"><b>' + escapeHtml(c.label || c.text) + '</b>' +
+      '<small>Dettato alle ' + time + ': "' + escapeHtml(c.text) + '"</small>' + warn +
+      (type === 'undo' ? '<div class="warn">"Annulla" non si recupera: se serve, togli l\'evento con ×.</div>' : '') +
+      '<div class="warn" id="voice-late-error-' + i + '"></div>' +
+      '<div class="voice-late-actions">' +
+      (type === 'undo' ? '' : '<label for="voice-late-min-' + i + '">Minuto</label>' +
+        '<input type="number" inputmode="numeric" min="0" max="130" class="modal-input" id="voice-late-min-' + i + '" value="' + minute + '">') +
+      '<button class="modal-btn cancel" onclick="discardVoiceLate(' + i + ')">Scarta</button>' +
+      (type === 'undo' ? '' : '<button class="modal-btn confirm" onclick="applyVoiceLate(' + i + ')">Registra</button>') +
+      '</div></div>';
+  }).join('');
+}
+
+function applyVoiceLate(i) {
+  const m = state.currentMatch;
+  const c = voice.late[i];
+  if (!m || !c) return;
+  const errorEl = document.getElementById('voice-late-error-' + i);
+  const minute = parseInt(document.getElementById('voice-late-min-' + i).value, 10);
+  if (!(minute >= 0 && minute <= 130)) { errorEl.textContent = 'Scrivi il minuto della partita'; return; }
+  const known = clockAt(m, c.ts);
+  // si tiene il periodo del cronometro (recupero compreso) finche' il minuto ci sta
+  let period = known ? known.period : null;
+  if (period === null || minute < PERIOD_OFFSETS[period]) {
+    period = minute < 45 ? 0 : minute < 90 ? 1 : minute < 105 ? 2 : 3;
+  }
+  let res;
+  try {
+    res = runVoiceCommand(Object.assign({}, c, { at: { period, periodMinute: minute - PERIOD_OFFSETS[period] } }));
+  } catch (e) {
+    errorEl.textContent = '❌ ' + (e.message || e);   // resta in elenco: correggi la rosa o scarta
+    return;
+  }
+  // l'ora dell'evento e' quella della dettatura, cosi' "annulla" segue l'ordine vero
+  const ev = m.events.find(e => e.id === res.eventId);
+  if (ev) ev.timestamp = c.ts;
+  if (m.completed) m.editedAt = Date.now();
+  persistCurrent();
+  if (m.completed && document.getElementById('summary-screen').classList.contains('active')) renderSummary();
+  closeVoiceLate(i, { id: c.id, stato: res.stato, messaggio: 'Recuperato: ' + res.messaggio });
+}
+
+function discardVoiceLate(i) {
+  const c = voice.late[i];
+  if (c) closeVoiceLate(i, { id: c.id, stato: 'scartato', messaggio: "Scartato sull'iPad" });
+}
+
+function closeVoiceLate(i, res) {
+  voiceSaveDone(res);
+  voice.pendingAck.push(res);
+  voice.late.splice(i, 1);
+  voiceFlushAck().catch(() => {});   // se non passa, riprova al giro successivo
+  renderVoiceLateList();
+  if (!voice.late.length) closeModal('voice-late-modal');
+  renderVoiceAlert();
 }
 
 async function voiceFlushAck() {
@@ -2799,6 +3001,11 @@ function applyVoiceCommand(c) {
   return res;
 }
 
+/* Minuto del comando: quello del cronometro, o quello scelto per un recupero (c.at) */
+function voiceClock(c) {
+  return c.at || { period: state.timer.periodIndex, periodMinute: Math.floor(currentElapsedMs() / 60000) };
+}
+
 function runVoiceCommand(c) {
   const m = state.currentMatch;
   const cmd = c.command || {};
@@ -2812,10 +3019,10 @@ function runVoiceCommand(c) {
   }
   if (cmd.type === 'shot') {
     // v3.46: tiro in porta, dato di squadra: niente giocatrice da risolvere. v3.48: anche avversario
-    const periodMinute = Math.floor(currentElapsedMs() / 60000);
+    const { period, periodMinute } = voiceClock(c);
     const oursSide = ourSideOf(m, VOICE_OUR_TEAM);
     const shotSide = cmd.team === 'avversario' ? (oursSide === 'home' ? 'away' : 'home') : oursSide;
-    const ev = { type: 'shot', team: shotSide, periodMinute, period: state.timer.periodIndex,
+    const ev = { type: 'shot', team: shotSide, periodMinute, period,
       shotResult: cmd.shotResult === 'fuori' ? 'fuori' : 'specchio', voiceCmd: c.id };
     ev.minute = periodMinute + (PERIOD_OFFSETS[ev.period] || 0);
     addMatchEvent(ev);
@@ -2831,8 +3038,8 @@ function runVoiceCommand(c) {
     if (side !== ours) return { num: null, name: VOICE_UNKNOWN_PLAYER };
     throw new Error('Manca la giocatrice (' + role + ')');
   };
-  const periodMinute = Math.floor(currentElapsedMs() / 60000);
-  const ev = { type: cmd.type, team: side, periodMinute, period: state.timer.periodIndex };
+  const { period, periodMinute } = voiceClock(c);
+  const ev = { type: cmd.type, team: side, periodMinute, period };
   ev.minute = periodMinute + (PERIOD_OFFSETS[ev.period] || 0);
   if (cmd.type === 'goal') {
     ev.scorer = pick(player, cmd.goalType === 'autogol' ? 'autogol' : 'marcatrice');
@@ -2880,8 +3087,8 @@ function runVoiceStaffCard(c, cmd) {
     if (explicit) throw new Error('Staff "' + words.join(' ') + '" non trovato');
     return null;     // ne' in rosa ne' staff: l'errore lo da' voiceTarget
   }
-  const periodMinute = Math.floor(currentElapsedMs() / 60000);
-  const ev = { type: cmd.type, team: ours, periodMinute, period: state.timer.periodIndex,
+  const { period, periodMinute } = voiceClock(c);
+  const ev = { type: cmd.type, team: ours, periodMinute, period,
     player: { num: null, name: st.name, role: st.role }, isStaff: true, voiceCmd: c.id };
   ev.minute = periodMinute + (PERIOD_OFFSETS[ev.period] || 0);
   addMatchEvent(ev);
@@ -3073,6 +3280,7 @@ function renderVoiceBadge(mode) {
   }
 }
 setInterval(voiceTick, VOICE_POLL_MS);
+setInterval(renderVoiceAlert, 1000);
 
 /* v3.42: in una partita conclusa (modalita' modifica) la modale si apre per
    CORREGGERE il numero di un'atleta gia' in rosa: il menu parte da "Scegli la

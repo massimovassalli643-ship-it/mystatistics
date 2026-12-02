@@ -50,8 +50,12 @@ Ordine: **evento · squadra · giocatrice · campi facoltativi**.
   sconosciuta: il comando va in `errore` con il motivo e non viene registrato nulla.
 - Una frase detta due volte entro 15 secondi è considerata un doppio invio: la
   seconda va in `errore` ("Doppione"). Per due eventi uguali, attendi 15 secondi.
-- Un comando che l'iPad non riceve entro 2 minuti scade (`errore`, "Scaduto") e
-  non viene mai registrato in ritardo.
+- Un comando che l'iPad non riceve entro 2 minuti diventa `scaduto`: non viene
+  mai registrato da solo. Quando l'iPad torna in rete compare "N comandi da
+  recuperare" (anche a partita conclusa, per 24 ore): per ognuno controlli il
+  minuto e scegli **Registra** o **Scarta**.
+- Il ✅ sul Watch conferma solo che il backend ha ricevuto la frase, non che
+  l'evento è sull'iPad.
 
 ## 1. Backend (una volta sola)
 1. Editor Apps Script, progetto **MyStatisticsBackend**: incolla `backend/Code.gs`, salva.
@@ -74,6 +78,8 @@ Nella schermata partita, sopra l'elenco eventi, compare lo stato del collegament
 - 🎙️ "Watch in ascolto · ultimo …"
 - ⏸ "finestra aperta, comandi in attesa", finché resta aperta una finestra come la modale evento
 - ⚠️ "Watch non collegato …" se il backend non risponde. L'app riprova da sola.
+- Dopo 20 secondi senza risposta, **barra rossa** in alto: di solito l'iPad ha
+  perso l'hotspot (Wi-Fi → tocca il nome dell'iPhone).
 
 ## 3. Scorciatoia sul Watch (app Comandi su iPhone)
 1. App **Comandi** su iPhone → **+** → nome **Statistiche** (è anche la frase per Siri).
@@ -137,5 +143,5 @@ sulla partita sbagliata modificano davvero i dati.
 | iPad: riquadro rosso "non in rosa" / "non trovata" | giocatrice non presente nella rosa di quella partita, o cognome trascritto male: correggi la rosa (➕ Atleta) o usa il numero |
 | iPad: "Squadra … non riconosciuta" | il nome detto non somiglia a nessuna delle due squadre: di' `avversario` |
 | iPad: "corrisponde a entrambe le squadre" | le due squadre hanno lo stesso nome (es. distinta di prova usata per entrambe): di' `fiamma` o `avversario` |
-| Comando "Scaduto" | iPad bloccato, offline, o schermata partita non aperta per più di 2 minuti |
+| Comando `scaduto` | iPad bloccato, offline, o schermata partita non aperta per più di 2 minuti: recuperalo dall'avviso sull'iPad |
 | Badge "Comandi vocali non attivi" | token, URL o spunta "Ricevi i comandi" mancanti nelle Impostazioni dell'iPad: reinseriscili e premi **Salva** (la sola prova non salva) |

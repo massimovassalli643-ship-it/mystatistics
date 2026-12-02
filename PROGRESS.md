@@ -20,7 +20,16 @@ del 25/05/2026, archiviato in OneDrive `MyStatistics/Docs/`.
 | Comandi vocali | Guida completa (scorciatoia Watch, frasi, checklist): `COMANDI_VOCALI.md`. Token in Script Property `VOICE_TOKEN` e nelle Impostazioni dell'iPad, **mai nel repository** |
 | Cartella distinte su Drive | `My Drive / From Dropbox / CI Fiamma monza prima squadra / Distinte` (letta dal backend, ID in Script Property `DISTINTE_FOLDER_ID`) |
 
-## Stato attuale: v3.49 - Dashboard: riquadri a scomparsa (15/11/2026)
+## Stato attuale: v3.52 + backend v6.6 - Avviso iPad scollegato e recupero comandi Watch (02/12/2026)
+
+- **Problema** (partita 29/11): l'iPad (in hotspot dall'iPhone) ha perso la rete; dal Watch il ✅ arrivava comunque, e 7 comandi dalle 19:43 in poi non sono mai stati ritirati. L'unico segnale era la riga "Watch non collegato".
+- **Avviso grande**: dopo `VOICE_OFFLINE_MS` (20 s) senza risposta, barra rossa lampeggiante in alto con il tempo trascorso (✕ la nasconde fino al prossimo scollegamento). Ogni richiesta ha un limite di `VOICE_TIMEOUT_MS` (15 s).
+- **Recupero**: i comandi non ritirati entro 2 minuti diventano `scaduto` e tornano all'app (per 24 ore). Barra "N comandi da recuperare" → finestra con frase, ora, minuto proposto dal cronometro (modificabile), avviso se c'è già un evento dello stesso tipo entro 5 minuti, "Registra" / "Scarta". Funziona anche a partita conclusa (riepilogo o modifica). "Annulla" dettato non si recupera.
+- **Cronometro**: avvii, pause e cambi di periodo sono salvati in `timer.log` (serve per il minuto). Partite iniziate con versioni precedenti: il minuto va scritto a mano.
+- **Provato** con backend simulato (node) e fetch simulato nel browser. **Non provato** su iPad con Watch e backend vero.
+- **Pubblicato** il 02/12/2026: `Code.gs` v6.6 (versione 70) sui 4 deployment attivi; il ping risponde 6.6 su tre, il quarto chiede l'accesso Google (impostato su "Chiunque abbia un Account Google"). `BACKEND_MIN_VERSION` = 6.6.
+
+## Stato precedente: v3.49 - Dashboard: riquadri a scomparsa (15/11/2026)
 
 - **Dashboard › Analisi gol subiti**: i riquadri **"⚡ Episodi ravvicinati"** e **"👥 Chi era in campo quando subiamo"** sono chiusi di default e si aprono col pulsante "Apri ▾" / "Chiudi ▴" (44 px). Nella vista singola partita vale lo stesso per "🥅 Gol per gol: chi era in campo" e "👥 Chi era in campo, tratto per tratto" (stessa chiave `field`).
 - Implementazione: classe `gs-fold` / `gs-open`, stato in `gsOpenCards` (sopravvive ai ridisegni, si azzera al riavvio), `toggleGsFold(key)`. Il riquadro a tutto schermo (`openCardZoom`) e il **Report PDF** (`buildGraphicReport`, che imposta `gsOpenCards` a true e poi ripristina) li mostrano sempre aperti; il pulsante è nascosto nel PDF.
@@ -1463,14 +1472,19 @@ rowsCounted 20, 5 immagini ricevute, ~15 s, 8.7k token input.
 | `OUR_TEAM_NAME` / `VOICE_OUR_TEAM` | FIAMMA MONZA | nome che identifica "fiamma" nei comandi vocali; "avversario" = l'altra squadra |
 | `VOICE_UNKNOWN_PLAYER` | Non indicata | nome usato per l'avversaria senza numero ("gol avversario azione") |
 | `VOICE_DONE_MAX` | 200 | comandi vocali già elaborati ricordati sull'iPad (contro la doppia applicazione) |
-| `VOICE_MAX_AGE_MS` (`Code.gs`) | 2 min | oltre: comando "Scaduto", mai applicato |
+| `VOICE_MAX_AGE_MS` (`Code.gs`) | 2 min | oltre: comando "scaduto", mai applicato senza conferma |
+| `VOICE_LATE_MS` (`Code.gs`) | 24 h | per quanto un comando scaduto si può recuperare dall'iPad |
+| `VOICE_TIMEOUT_MS` / `VOICE_OFFLINE_MS` | 15 s / 20 s | limite di una richiesta / attesa prima dell'avviso rosso |
+| `VOICE_LATE_POLL_MS` | 30 s | ricerca dei comandi da recuperare a partita conclusa |
+| `VOICE_DUP_MINUTES` | 5 | distanza in minuti per l'avviso "già in elenco" nel recupero |
 | `VOICE_DUP_MS` (`Code.gs`) | 15 s | stessa frase entro questo intervallo = doppione |
-| `VOICE_SCAN_ROWS` (`Code.gs`) | 300 | righe recenti del foglio Comandi lette a ogni giro |
+| `VOICE_SCAN_ROWS` (`Code.gs`) | 120 | righe recenti del foglio Comandi lette a ogni giro |
 | `VOICE_TOKEN` (Script Property) | — | token condiviso Watch/iPad/backend; da creare a mano, mai nel repository |
 
 ## Changelog
 | Data | Modifica |
 |------|----------|
+| 02/12/2026 | Frontend v3.52 + backend v6.6: avviso grande quando l'iPad non riceve i comandi del Watch, limite di 15 s per richiesta, recupero con conferma dei comandi persi (stati `scaduto` / `scartato`). Da pubblicare su tutti i deployment |
 | 26/11/2026 | Frontend v3.51: layout compatto per iPhone in orizzontale (media query altezza < 560 px: schermata partita scorrevole, colonna eventi 240 px, pulsanti più bassi); messaggio "Ruota il dispositivo"; sfondo html e `100dvh` contro la striscia bianca in basso. Da verificare su iPhone reale. Solo frontend |
 | 26/11/2026 | Frontend v3.50: pulsante "Backup completo" rinominato "Esporta"; Esporta e "JSON" della partita aprono il pannello di condivisione (Mail, WhatsApp, AirDrop) con download come ripiego. Solo frontend |
 | 08/11/2026 | Backend v6.3 + frontend v3.46: comandi vocali "tiro in porta nello specchio" / "fuori dallo specchio" (solo Fiamma, minuto dal timer). Da pubblicare su tutti e 4 i deployment |
@@ -1558,6 +1572,7 @@ da solo. Nei mockup è già così.
 Nessuna modifica al codice finché Max non scegle la direzione.
 
 ## Roadmap / backlog
+- [ ] **v3.52 + backend v6.6**: backend pubblicato (02/12/2026); app online (02/12/2026); manca la prova su iPad (Wi-Fi spento, 2-3 comandi dal Watch, oltre 2 minuti, riaccendere e recuperare)
 - [x] **Comandi vocali, fase 1** (parser + foglio "Comandi" + endpoint) e **fase 2** (ascolto e conferma sull'iPad) — v3.32 + backend v5.8, provati con il backend simulato
 - [ ] **Comandi vocali, fase 3**: pubblicare il backend v5.8, creare `VOICE_TOKEN`, scorciatoia sul Watch Ultra (Tasto Azione) e prova in allenamento con la checklist di `COMANDI_VOCALI.md`; poi unire `comandi-vocali` in `main`
 - [ ] **Comandi vocali, fase 4**: rivedere le righe `errore` del foglio "Comandi" dopo le prime partite e aggiungere sinonimi / trascrizioni frequenti a `VOICE_WORDS`

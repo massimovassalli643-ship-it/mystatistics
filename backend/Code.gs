@@ -1,5 +1,10 @@
 // ============================================
 // MY STATISTICS - Apps Script Backend
+// v6.6 (02/12/2026): RECUPERO dei comandi vocali persi. Se l'iPad li chiede
+//   (voicePoll con late:true), un comando non ritirato entro 2 minuti non va piu'
+//   in 'errore' ma in 'scaduto' e torna in `late` (per 24 ore) finche' l'iPad non
+//   risponde 'applicato' o 'scartato'. Mai registrato senza conferma di Max.
+//   VOICE_SCAN_ROWS 60 -> 120. Nessun nuovo scope: pubblicare su TUTTI i deployment.
 // v6.5 (15/11/2026): FIX "Backend occupato" dal Watch. Il comando 'voice' (solo
 //   appendRow di una riga in coda) non dipende piu' dal blocco: prova ad averlo per
 //   2 s e, se non c'e', procede lo stesso. Poll/ack: 3 tentativi di blocco, errore
@@ -98,7 +103,7 @@
 
 // Aggiornare ad OGNI modifica di questo file; il frontend la confronta con
 // BACKEND_MIN_VERSION di index.html.
-const BACKEND_VERSION = '6.5';
+const BACKEND_VERSION = '6.6';
 
 const SHEET_PARTITE = 'Partite';
 const SHEET_BACKUP = 'PartiteJSON';
@@ -733,13 +738,14 @@ function saveMatchBackup(ss, match, dataPartita, dataSalvataggio) {
 //
 // Foglio "Comandi" (creato al primo comando):
 //   A ID | B Ricevuto | C Testo dettato | D Evento | E Squadra | F Maglia |
-//   G Dettaglio | H Stato (nuovo/applicato/errore/annullato) | I Messaggio |
+//   G Dettaglio | H Stato (nuovo/applicato/errore/annullato/scaduto/scartato) | I Messaggio |
 //   J Dati (JSON per l'app)
 // Prova senza Watch: scrivere una frase in colonna C di una riga nuova e
 // lasciare vuoto il resto; al giro successivo l'iPad la tratta come dettata ora.
-const VOICE_MAX_AGE_MS = 2 * 60 * 1000;  // oltre: "scaduto", mai applicato in ritardo
+const VOICE_MAX_AGE_MS = 2 * 60 * 1000;  // oltre: "scaduto", mai applicato in ritardo da solo
+const VOICE_LATE_MS = 24 * 60 * 60 * 1000;  // v6.6: per quanto un comando scaduto si puo' recuperare
 const VOICE_DUP_MS = 15 * 1000;          // stessa frase entro 15 s = invio doppio
-const VOICE_SCAN_ROWS = 60;              // righe recenti lette a ogni giro
+const VOICE_SCAN_ROWS = 120;             // righe recenti lette a ogni giro
 const VOICE_HEADERS = ['ID', 'Ricevuto', 'Testo dettato', 'Evento', 'Squadra', 'Maglia', 'Dettaglio', 'Stato', 'Messaggio', 'Dati'];
 const VOICE_COL = { id: 1, ts: 2, text: 3, evento: 4, squadra: 5, maglia: 6, dettaglio: 7, stato: 8, msg: 9, data: 10 };
 
@@ -839,7 +845,7 @@ function isDuplicateVoice(sheet, text, nowMs) {
 function handleVoicePoll(sheet, payload) {
   var nowMs = Date.now();
   var last = sheet.getLastRow();
-  var commands = [], expired = 0, pending = 0;
+  var commands = [], late = [], expired = 0, pending = 0;
   if (last >= 2) {
     var first = Math.max(2, last - VOICE_SCAN_ROWS + 1);
     var rows = sheet.getRange(first, 1, last - first + 1, VOICE_HEADERS.length).getValues();
@@ -847,8 +853,10 @@ function handleVoicePoll(sheet, payload) {
       var rowNum = first + i;
       var text = String(r[VOICE_COL.text - 1] || '').trim();
       var stato = String(r[VOICE_COL.stato - 1] || '').trim().toLowerCase();
-      if (!text || (stato && stato !== 'nuovo')) return;
-      pending++;
+      var wasLate = stato === 'scaduto';
+      // le righe 'scaduto' le tratta solo un'app che sa recuperarle
+      if (!text || (stato && stato !== 'nuovo' && !(wasLate && payload.late))) return;
+      if (!wasLate) pending++;
       if (payload.peek) return;
       var cell = function (col) { return sheet.getRange(rowNum, col); };
       var id = String(r[VOICE_COL.id - 1] || '').trim();
@@ -861,7 +869,8 @@ function handleVoicePoll(sheet, payload) {
         ts = nowMs;
         cell(VOICE_COL.ts).setValue(new Date(nowMs));
       }
-      if (nowMs - ts > VOICE_MAX_AGE_MS) {
+      var old = wasLate || nowMs - ts > VOICE_MAX_AGE_MS;
+      if (old && (!payload.late || nowMs - ts > VOICE_LATE_MS)) {
         sheet.getRange(rowNum, VOICE_COL.stato, 1, 2).setValues([['errore',
           'Scaduto: l\'iPad non l\'ha ricevuto entro ' + Math.round(VOICE_MAX_AGE_MS / 60000) + ' minuti (partita non aperta o iPad offline)']]);
         expired++;
@@ -883,11 +892,21 @@ function handleVoicePoll(sheet, payload) {
         sheet.getRange(rowNum, VOICE_COL.evento, 1, 4).setValues([[cmd.evento, cmd.squadra, cmd.maglia, cmd.dettaglio]]);
         cell(VOICE_COL.data).setValue(JSON.stringify(data));
       }
+      var item = { id: id, ts: ts, text: text, label: label, command: data };
+      if (old) {
+        if (!wasLate) {
+          sheet.getRange(rowNum, VOICE_COL.stato, 1, 2).setValues([['scaduto',
+            'Non ricevuto in tempo: da confermare sull\'iPad']]);
+          expired++;
+        }
+        late.push(item);
+        return;
+      }
       if (!stato) cell(VOICE_COL.stato).setValue('nuovo');
-      commands.push({ id: id, ts: ts, text: text, label: label, command: data });
+      commands.push(item);
     });
   }
-  return jsonResponse({ ok: true, commands: commands, pending: pending, expired: expired, serverTime: nowMs });
+  return jsonResponse({ ok: true, commands: commands, late: late, pending: pending, expired: expired, serverTime: nowMs });
 }
 
 // Dall'iPad: esito di ogni comando, { results:[{ id, stato, messaggio }] }
@@ -903,7 +922,7 @@ function handleVoiceAck(sheet, payload) {
     results.forEach(function (res) {
       var row = res && rowOf[String(res.id)];
       if (!row) return;
-      var st = ['applicato', 'errore', 'annullato'].indexOf(res.stato) >= 0 ? res.stato : 'errore';
+      var st = ['applicato', 'errore', 'annullato', 'scartato'].indexOf(res.stato) >= 0 ? res.stato : 'errore';
       sheet.getRange(row, VOICE_COL.stato, 1, 2).setValues([[st, String(res.messaggio || '').substring(0, 300)]]);
       updated++;
     });
