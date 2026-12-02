@@ -1,5 +1,9 @@
 // ============================================
 // MY STATISTICS - Apps Script Backend
+// v6.7 (02/12/2026): OCR di nuovo funzionante: claude-sonnet-4-5 e' stato ritirato
+//   il 30/11/2026 (errore 404), sostituito da claude-sonnet-5-5 senza ragionamento
+//   esteso (thinking between_tools), max_tokens 4000 -> 8000, eventuale rifiuto
+//   dell'AI segnalato in chiaro. Nessun nuovo scope: pubblicare su TUTTI i deployment.
 // v6.6 (02/12/2026): RECUPERO dei comandi vocali persi. Se l'iPad li chiede
 //   (voicePoll con late:true), un comando non ritirato entro 2 minuti non va piu'
 //   in 'errore' ma in 'scaduto' e torna in `late` (per 24 ore) finche' l'iPad non
@@ -103,7 +107,7 @@
 
 // Aggiornare ad OGNI modifica di questo file; il frontend la confronta con
 // BACKEND_MIN_VERSION di index.html.
-const BACKEND_VERSION = '6.6';
+const BACKEND_VERSION = '6.7';
 
 const SHEET_PARTITE = 'Partite';
 const SHEET_BACKUP = 'PartiteJSON';
@@ -114,7 +118,9 @@ const SHEET_EVENTI = 'Eventi';
 const SHEET_ATLETE = 'ATLETE';
 const SHEET_COMANDI = 'Comandi';
 const CLAUDE_API_URL = 'https://api.anthropic.com/v1/messages';
-const CLAUDE_MODEL = 'claude-sonnet-4-5';
+const CLAUDE_MODEL = 'claude-sonnet-5-5';
+// Se l'AI rifiuta per un filtro di sicurezza, il server riprova da solo su un altro modello
+const CLAUDE_BETA = 'server-side-fallback-2026-07-01';
 
 // Cartella delle distinte su Google Drive di Max:
 //   My Drive / From Dropbox / CI Fiamma monza prima squadra / Distinte
@@ -303,14 +309,16 @@ function handleOcrRequest(payload) {
 
   var requestBody = {
     model: CLAUDE_MODEL,
-    max_tokens: 4000,
+    max_tokens: 8000,
+    thinking: { type: 'between_tools' },   // nessun ragionamento esteso: risposta rapida come prima
+    fallbacks: 'default',
     messages: [{ role: 'user', content: content }]
   };
 
   var options = {
     method: 'post',
     contentType: 'application/json',
-    headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+    headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-beta': CLAUDE_BETA },
     payload: JSON.stringify(requestBody),
     muteHttpExceptions: true
   };
@@ -323,6 +331,9 @@ function handleOcrRequest(payload) {
       return jsonResponse({ ok: false, error: 'Claude API error ' + responseCode + ': ' + responseText.substring(0, 500) });
     }
     var claudeResponse = JSON.parse(responseText);
+    if (claudeResponse.stop_reason === 'refusal') {
+      return jsonResponse({ ok: false, error: 'Claude API error: l\'AI ha rifiutato di leggere il documento' });
+    }
     var claudeText = (claudeResponse.content || [])
       .filter(function (c) { return c && c.type === 'text'; })
       .map(function (c) { return c.text; }).join('\n').trim();
@@ -1374,11 +1385,14 @@ function testOcrDiretto() {
     contentType: 'application/json',
     headers: {
       'x-api-key': PropertiesService.getScriptProperties().getProperty('CLAUDE_API_KEY'),
-      'anthropic-version': '2023-06-01'
+      'anthropic-version': '2023-06-01',
+      'anthropic-beta': CLAUDE_BETA
     },
     payload: JSON.stringify({
       model: CLAUDE_MODEL,
       max_tokens: 100,
+      thinking: { type: 'between_tools' },
+      fallbacks: 'default',
       messages: [{ role: 'user', content: 'Rispondi solo con: OCR OK e il nome del modello che sei' }]
     }),
     muteHttpExceptions: true

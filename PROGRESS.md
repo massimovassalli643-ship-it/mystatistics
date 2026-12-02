@@ -15,12 +15,19 @@ del 25/05/2026, archiviato in OneDrive `MyStatistics/Docs/`.
 | Backend | Google Apps Script "MyStatisticsBackend" — copia di riferimento in `backend/Code.gs` |
 | Deployment attivi | Situazione al 20/09/2026 sera (da Gestisci deployment): attivi **"v5.3 - OCR numeri d…"** (quello usato dall'iPad: risponde v5.3) e due "v5 (13/09/2026)…" portati da Max alla versione 17 (v5.3) la sera del 20/09/2026; **"Senza titolo"** (ex deployment dell'iPad, v5.2) è stato **archiviato** e non risponde più; archiviati anche "v5.2 - ping GET c…" e le versioni v4.x. Un deployment archiviato non risponde: prima di archiviarne uno, controllare che non sia l'URL salvato sull'iPad |
 | Database | Google Sheets "My Statistics - Fiamma Monza 2026 2027" (tab Partite, Statistiche, Eventi, Marcatrici, ATLETE = elenco tesserate, compilato a mano, Comandi = coda dei comandi vocali, creato dal backend v5.8) |
-| OCR | API Anthropic, modello `claude-sonnet-4-5`, chiave in Script Properties `CLAUDE_API_KEY` |
+| OCR | API Anthropic, modello `claude-sonnet-5-5` (da backend v6.7), chiave in Script Properties `CLAUDE_API_KEY` |
 | Chiavi localStorage | `mystatistics_matches_v2` (storico), `mystatistics_sheets_url` (URL backend), `mystatistics_atlete` (copia dell'elenco tesserate), `mystatistics_voice_token` / `mystatistics_voice_on` (comandi vocali: token e attivazione), `mystatistics_voice_done` (ultimi 200 comandi vocali già elaborati) |
 | Comandi vocali | Guida completa (scorciatoia Watch, frasi, checklist): `COMANDI_VOCALI.md`. Token in Script Property `VOICE_TOKEN` e nelle Impostazioni dell'iPad, **mai nel repository** |
 | Cartella distinte su Drive | `My Drive / From Dropbox / CI Fiamma monza prima squadra / Distinte` (letta dal backend, ID in Script Property `DISTINTE_FOLDER_ID`) |
 
-## Stato attuale: v3.52 + backend v6.6 - Avviso iPad scollegato e recupero comandi Watch (02/12/2026)
+## Stato attuale: backend v6.7 - Nuovo modello OCR (02/12/2026)
+
+- **Problema**: caricando una distinta, errore 404: `claude-sonnet-4-5` ritirato il 30/11/2026.
+- **Fix**: `CLAUDE_MODEL` = `claude-sonnet-5-5`, `thinking: between_tools`, `max_tokens` 8000, `fallbacks: "default"` (header `CLAUDE_BETA`), rifiuto segnalato. Frontend invariato.
+- **Pubblicato** il 02/12/2026 sui 4 deployment (versione 71). `testOcrDiretto()`: HTTP 200. Distinta sintetica 3024x4032: 20/20 nomi e 20/20 numeri di maglia, circa 8 s.
+- **Non provato**: foto vera dal rullino dell'iPad.
+
+## Stato precedente: v3.52 + backend v6.6 - Avviso iPad scollegato e recupero comandi Watch (02/12/2026)
 
 - **Problema** (partita 29/11): l'iPad (in hotspot dall'iPhone) ha perso la rete; dal Watch il ✅ arrivava comunque, e 7 comandi dalle 19:43 in poi non sono mai stati ritirati. L'unico segnale era la riga "Watch non collegato".
 - **Avviso grande**: dopo `VOICE_OFFLINE_MS` (20 s) senza risposta, barra rossa lampeggiante in alto con il tempo trascorso (✕ la nasconde fino al prossimo scollegamento). Ogni richiesta ha un limite di `VOICE_TIMEOUT_MS` (15 s).
@@ -1484,6 +1491,7 @@ rowsCounted 20, 5 immagini ricevute, ~15 s, 8.7k token input.
 ## Changelog
 | Data | Modifica |
 |------|----------|
+| 02/12/2026 | Backend v6.7: OCR su `claude-sonnet-5-5` (il 4.5 è stato ritirato il 30/11). Pubblicato sui 4 deployment (versione 71) |
 | 02/12/2026 | Frontend v3.52 + backend v6.6: avviso grande quando l'iPad non riceve i comandi del Watch, limite di 15 s per richiesta, recupero con conferma dei comandi persi (stati `scaduto` / `scartato`). Da pubblicare su tutti i deployment |
 | 26/11/2026 | Frontend v3.51: layout compatto per iPhone in orizzontale (media query altezza < 560 px: schermata partita scorrevole, colonna eventi 240 px, pulsanti più bassi); messaggio "Ruota il dispositivo"; sfondo html e `100dvh` contro la striscia bianca in basso. Da verificare su iPhone reale. Solo frontend |
 | 26/11/2026 | Frontend v3.50: pulsante "Backup completo" rinominato "Esporta"; Esporta e "JSON" della partita aprono il pannello di condivisione (Mail, WhatsApp, AirDrop) con download come ripiego. Solo frontend |
