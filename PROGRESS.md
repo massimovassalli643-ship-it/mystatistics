@@ -20,7 +20,13 @@ del 25/05/2026, archiviato in OneDrive `MyStatistics/Docs/`.
 | Comandi vocali | Guida completa (scorciatoia Watch, frasi, checklist): `COMANDI_VOCALI.md`. Token in Script Property `VOICE_TOKEN` e nelle Impostazioni dell'iPad, **mai nel repository** |
 | Cartella distinte su Drive | `My Drive / From Dropbox / CI Fiamma monza prima squadra / Distinte` (letta dal backend, ID in Script Property `DISTINTE_FOLDER_ID`) |
 
-## Stato attuale: backend v6.7 - Nuovo modello OCR (02/12/2026)
+## Stato attuale: v3.53 - Cronometro: conferma e tasto Indietro (06/12/2026)
+
+- **Problema** (partita 06/12): un "Prossimo" di troppo tra primo e secondo tempo faceva saltare il periodo (2° tempo -> supplementari -> Partita conclusa); da lì lo Start non partiva più e non c'era modo di tornare indietro.
+- **Fix**: dopo un "Prossimo" il tasto resta bloccato 3 s (`NEXT_PERIOD_LOCK_MS`) e "Prossimo" salta i supplementari (1° tempo -> 2° tempo -> Partita conclusa), così un secondo tocco non salta un altro periodo; nuovo tasto **⏮ Indietro** (con conferma) che torna al periodo precedente e ripristina il tempo già giocato (`timer.elapsedByPeriod`). Backend invariato.
+- **Non provato** su iPad. Da pubblicare (push su `main`).
+
+## Stato precedente: backend v6.7 - Nuovo modello OCR (02/12/2026)
 
 - **Problema**: caricando una distinta, errore 404: `claude-sonnet-4-5` ritirato il 30/11/2026.
 - **Fix**: `CLAUDE_MODEL` = `claude-sonnet-5-5`, `thinking: between_tools`, `max_tokens` 8000, `fallbacks: "default"` (header `CLAUDE_BETA`), rifiuto segnalato. Frontend invariato.
@@ -1492,6 +1498,7 @@ rowsCounted 20, 5 immagini ricevute, ~15 s, 8.7k token input.
 | Data | Modifica |
 |------|----------|
 | 02/12/2026 | Backend v6.7: OCR su `claude-sonnet-5-5` (il 4.5 è stato ritirato il 30/11). Pubblicato sui 4 deployment (versione 71) |
+| 06/12/2026 | Frontend v3.53: blocco di 3 s su "Prossimo" e nuovo tasto "Indietro" per tornare al periodo precedente (ripristina il tempo giocato) |
 | 02/12/2026 | Frontend v3.52 + backend v6.6: avviso grande quando l'iPad non riceve i comandi del Watch, limite di 15 s per richiesta, recupero con conferma dei comandi persi (stati `scaduto` / `scartato`). Da pubblicare su tutti i deployment |
 | 26/11/2026 | Frontend v3.51: layout compatto per iPhone in orizzontale (media query altezza < 560 px: schermata partita scorrevole, colonna eventi 240 px, pulsanti più bassi); messaggio "Ruota il dispositivo"; sfondo html e `100dvh` contro la striscia bianca in basso. Da verificare su iPhone reale. Solo frontend |
 | 26/11/2026 | Frontend v3.50: pulsante "Backup completo" rinominato "Esporta"; Esporta e "JSON" della partita aprono il pannello di condivisione (Mail, WhatsApp, AirDrop) con download come ripiego. Solo frontend |

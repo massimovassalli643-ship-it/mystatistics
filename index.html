@@ -817,7 +817,8 @@
           </div>
           <div class="timer-controls">
             <button class="timer-btn start" id="timer-toggle" onclick="toggleTimer()">▶ Start</button>
-            <button class="timer-btn next" onclick="nextPeriod()">⏭ Prossimo</button>
+            <button class="timer-btn next" onclick="prevPeriod()" title="Torna al periodo precedente">⏮ Indietro</button>
+            <button class="timer-btn next" id="timer-next" onclick="nextPeriod()">⏭ Prossimo</button>
           </div>
         </div>
       </div>
@@ -1083,7 +1084,7 @@
 /* ==================== CONFIG ==================== */
 // Versione del frontend: va aggiornata ad OGNI modifica di index.html (vedi PROGRESS.md).
 // checkVersions() la confronta con quella online leggendo questa stessa riga.
-const APP_VERSION = '3.52';
+const APP_VERSION = '3.53';
 // Versione minima del backend (BACKEND_VERSION in backend/Code.gs) richiesta da questo frontend
 const BACKEND_MIN_VERSION = '6.6';
 const STORAGE_KEY = 'mystatistics_matches_v2';
@@ -2237,15 +2238,50 @@ function stopTimer() {
   if (btn) { btn.textContent = '▶ Start'; btn.className = 'timer-btn start'; }
   updateTimerDisplay();
 }
+/* v3.53: nelle partite del club non ci sono supplementari: 1° tempo -> 2° tempo -> Partita conclusa */
+function nextPeriodIndex(i) { return i >= 1 ? PERIODS.length - 1 : i + 1; }
+function prevPeriodIndex(i) { return i >= PERIODS.length - 1 ? 1 : Math.max(0, i - 1); }
+const NEXT_PERIOD_LOCK_MS = 3000;
+let nextPeriodLockUntil = 0;
 function nextPeriod() {
   if (state.timer.periodIndex >= PERIODS.length - 1) return;
+  // v3.53: dopo un "Prossimo" il tasto resta bloccato 3 s: un tocco ripetuto non salta un altro periodo
+  if (nextPeriodLockUntil > Date.now()) return;
+  nextPeriodLockUntil = Date.now() + NEXT_PERIOD_LOCK_MS;
+  const nb = document.getElementById('timer-next');
+  if (nb) { nb.disabled = true; setTimeout(() => { nb.disabled = false; }, NEXT_PERIOD_LOCK_MS); }
   stopTimer();
-  state.timer.periodIndex++;
+  if (state.currentMatch) {
+    const t = state.currentMatch.timer;
+    (t.elapsedByPeriod = t.elapsedByPeriod || [])[state.timer.periodIndex] = state.timer.elapsedMs;
+  }
+  state.timer.periodIndex = nextPeriodIndex(state.timer.periodIndex);
   state.timer.elapsedMs = 0;
   state.timer.startTimestamp = null;
   if (state.currentMatch) {
     state.currentMatch.timer.periodIndex = state.timer.periodIndex;
     state.currentMatch.timer.elapsedMs = 0;
+    state.currentMatch.timer.runningSince = null;
+    logClock();
+    persistCurrent();
+  }
+  syncStoppageInput();
+  updateTimerDisplay();
+}
+/* v3.53: torna al periodo precedente (correzione di un "Prossimo" di troppo);
+   il tempo gia' giocato in quel periodo viene ripristinato */
+function prevPeriod() {
+  if (state.timer.periodIndex <= 0) return;
+  const prev = prevPeriodIndex(state.timer.periodIndex);
+  if (!confirm('Tornare a: ' + PERIODS[prev] + '?')) return;
+  stopTimer();
+  state.timer.periodIndex = prev;
+  const saved = state.currentMatch && state.currentMatch.timer.elapsedByPeriod;
+  state.timer.elapsedMs = (saved && saved[state.timer.periodIndex]) || 0;
+  state.timer.startTimestamp = null;
+  if (state.currentMatch) {
+    state.currentMatch.timer.periodIndex = state.timer.periodIndex;
+    state.currentMatch.timer.elapsedMs = state.timer.elapsedMs;
     state.currentMatch.timer.runningSince = null;
     logClock();
     persistCurrent();
