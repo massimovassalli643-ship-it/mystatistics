@@ -604,6 +604,19 @@
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+  .distinta-item { display: flex; gap: 12px; align-items: center; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+  .distinta-item img { width: 76px; height: 96px; object-fit: cover; border-radius: 4px; background: #fff; flex-shrink: 0; }
+  .distinta-item .meta { flex: 1; min-width: 160px; font-size: 13px; font-weight: 600; }
+  .distinta-item .meta span { display: block; font-size: 11px; font-weight: 400; color: #93adc9; margin-top: 3px; }
+  .distinta-item button { min-height: 44px; flex: 0 0 auto; padding: 8px 12px; font-size: 12px; }
+  #print-area { display: none; }
+  @media print {
+    @page { margin: 8mm; }
+    html, body { background: #fff !important; min-height: 0 !important; height: auto !important; overflow: visible !important; padding: 0 !important; }
+    body > *:not(#print-area) { display: none !important; }
+    #print-area { display: block; }
+    #print-area img { display: block; max-width: 100%; max-height: 96vh; margin: 0 auto; }
+  }
 </style>
 </head>
 <body>
@@ -635,6 +648,7 @@
       <button class="secondary-btn" onclick="openSettingsModal()">⚙️ Impostazioni</button>
       <button class="secondary-btn" onclick="openDashboard()">📊 Dashboard</button>
       <button class="secondary-btn" onclick="openReportModal()">📄 Report</button>
+      <button class="secondary-btn" onclick="openDistinteModal()">📋 Distinte</button>
     </div>
     <div id="import-status" style="display:none;font-size:13px;margin:-4px 0 10px;"></div>
     <h2 class="history-title">Storico</h2>
@@ -742,6 +756,7 @@
 
     <div class="setup-footer">
       <button class="secondary-btn" onclick="goHome()">Annulla</button>
+      <button class="secondary-btn" onclick="openDistinteModal(state.currentMatch.id)">📋 Distinte</button>
       <button class="primary-btn" onclick="goToLineup()">Avanti: formazione →</button>
     </div>
   </div>
@@ -918,6 +933,7 @@
     <div class="setup-footer">
       <button class="secondary-btn" onclick="goHome()">← Home</button>
       <button class="secondary-btn" onclick="enterMatchEditMode()">✏️ Modifica</button>
+      <button class="secondary-btn" onclick="openDistinteModal(state.currentMatch.id)">📋 Distinte</button>
       <button class="secondary-btn" onclick="exportCurrentMatch()">📤 JSON</button>
       <button class="secondary-btn" onclick="exportMatchXlsx()">📊 Excel</button>
       <button class="secondary-btn" id="summary-pdf-btn" onclick="exportSummaryPdf()">📄 PDF (Mail / WhatsApp)</button>
@@ -962,6 +978,17 @@
     <div class="modal-footer">
       <button class="modal-btn cancel" onclick="closeModal('add-player-modal')">Annulla</button>
       <button class="modal-btn confirm" id="add-player-confirm-btn" onclick="confirmAddPlayer()">Aggiungi</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="distinte-modal">
+  <div class="modal" style="max-width: 640px;">
+    <div class="modal-title">📋 Distinte fotografate</div>
+    <div id="distinte-status" style="font-size:12px;color:#93adc9;margin-bottom:10px;"></div>
+    <div id="distinte-list" style="max-height:52vh;overflow-y:auto;"></div>
+    <div class="modal-footer">
+      <button class="modal-btn cancel" onclick="closeModal('distinte-modal')">Chiudi</button>
     </div>
   </div>
 </div>
@@ -1084,9 +1111,9 @@
 /* ==================== CONFIG ==================== */
 // Versione del frontend: va aggiornata ad OGNI modifica di index.html (vedi PROGRESS.md).
 // checkVersions() la confronta con quella online leggendo questa stessa riga.
-const APP_VERSION = '3.53';
+const APP_VERSION = '3.54';
 // Versione minima del backend (BACKEND_VERSION in backend/Code.gs) richiesta da questo frontend
-const BACKEND_MIN_VERSION = '6.6';
+const BACKEND_MIN_VERSION = '6.8';
 const STORAGE_KEY = 'mystatistics_matches_v2';
 const PERIODS = ['1° tempo', '2° tempo', '1° supplementare', '2° supplementare', 'Partita conclusa'];
 const PERIOD_OFFSETS = [0, 45, 90, 105, 120];
@@ -1233,7 +1260,8 @@ function renderHistory() {
   }).join('');
 }
 function deleteMatch(id) {
-  if (!confirm('Eliminare questa partita? L\'azione non è reversibile.')) return;
+  if (!confirm('Eliminare questa partita e le foto delle sue distinte? L\'azione non è reversibile.')) return;
+  removeDistinteOfMatch(id);
   saveMatches(loadMatches().filter(m => m.id !== id));
   // v3.45: ricordata, altrimenti l'import automatico da Sheets la riporterebbe a ogni apertura
   try {
@@ -1587,11 +1615,225 @@ async function saveOpponentDistinta(file, result, progressEl) {
   }
 }
 
+/* ==================== Distinte fotografate (conservate sull'iPad) ==================== */
+/* v3.54: ogni foto di distinta resta nel browser (IndexedDB), legata alla partita,
+   e si ristampa da Home / riepilogo / setup. Si salva PRIMA dell'OCR: la foto di
+   "Scatta foto" non finisce nel rullino, quindi senza copia andrebbe persa. */
+const DISTINTE_DB = 'mystatistics_distinte';
+const DISTINTA_MAX_EDGE = 2400;       // lato lungo della copia conservata (leggibile in A4)
+const DISTINTA_JPEG_QUALITY = 0.85;
+let distinteUrls = [];
+
+function distinteStore(mode, work) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(DISTINTE_DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('foto', { keyPath: 'id' });
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('foto', mode);
+      const req = work(tx.objectStore('foto'));
+      tx.oncomplete = () => { db.close(); resolve(req && req.result); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+async function keepDistinta(file, side) {
+  const matchId = state.currentMatch && state.currentMatch.id;
+  if (!matchId || (file.type || '').indexOf('pdf') >= 0) return;
+  try {
+    const img = await loadImageFromFile(file);
+    const scale = Math.min(1, DISTINTA_MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', DISTINTA_JPEG_QUALITY));
+    if (!blob) throw new Error('conversione non riuscita');
+    const rec = { id: 'd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      matchId: matchId, side: side, savedAt: Date.now(), blob: blob };
+    await distinteStore('readwrite', st => st.put(rec));
+    // Chiede al browser di non liberare lo spazio da solo
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch (e) {
+    alert('⚠️ La foto della distinta NON è stata conservata (' + (e && e.message || e) + '). La lettura continua.');
+  }
+}
+
+/* v3.54 + backend v6.8: copia di ogni foto su Drive, in "Distinte definitive".
+   Chi non parte (niente rete, backend vecchio) resta in coda e riprova alla
+   lettura successiva, all'apertura dell'app, al ritorno della rete e aprendo
+   📋 Distinte. Il nome e' fisso per foto, quindi il backend non la duplica. */
+let distinteUploading = false;
+let distinteUploadError = '';
+
+function distintaFileName(d) {
+  const t = distintaTitle(d);
+  const x = new Date(d.savedAt);
+  const p = n => String(n).padStart(2, '0');
+  const stamp = x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate())
+    + '_' + p(x.getHours()) + p(x.getMinutes()) + p(x.getSeconds());
+  const clean = v => v.replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  return stamp + '_' + (t.saved ? clean(t.vs) + '_' : '') + clean(t.team) + '.jpg';
+}
+
+async function uploadDistinte() {
+  const url = getSheetsUrl();
+  if (!url || distinteUploading) return;
+  distinteUploading = true;
+  distinteUploadError = '';
+  let sent = 0;
+  try {
+    for (const d of (await allDistinte()).filter(x => !x.driveAt)) {
+      const b64 = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1]);
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(d.blob);
+      });
+      const res = await fetch(url, {
+        method: 'POST', mode: 'cors', redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'saveDistintaDef', name: distintaFileName(d), dataBase64: b64 })
+      });
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error((data && data.error) || 'risposta inattesa dal backend');
+      // La foto puo' essere stata eliminata durante l'invio: non va ricreata
+      const still = await distinteStore('readonly', st => st.get(d.id));
+      if (still) { still.driveAt = Date.now(); await distinteStore('readwrite', st => st.put(still)); sent++; }
+    }
+  } catch (e) {
+    distinteUploadError = String(e && e.message || e);
+  }
+  distinteUploading = false;
+  const open = document.getElementById('distinte-modal').classList.contains('active');
+  if (open && (sent || distinteUploadError)) openDistinteModal(state.distinteMatchId, true);
+}
+window.addEventListener('online', () => uploadDistinte());
+
+async function allDistinte(matchId) {
+  const all = await distinteStore('readonly', st => st.getAll());
+  return all.filter(d => !matchId || d.matchId === matchId).sort((a, b) => b.savedAt - a.savedAt);
+}
+
+function distintaTitle(d) {
+  const current = state.currentMatch && state.currentMatch.id === d.matchId ? state.currentMatch : null;
+  const m = current || loadMatches().find(x => x.id === d.matchId);
+  const team = (m && m[d.side] && m[d.side].name) || (d.side === 'home' ? 'Squadra di casa' : 'Squadra ospite');
+  const vs = m && m.home.name && m.away.name ? m.home.name + ' vs ' + m.away.name : 'partita non salvata';
+  return { team: team, vs: vs, saved: vs !== 'partita non salvata' };
+}
+
+async function openDistinteModal(matchId, afterUpload) {
+  state.distinteMatchId = matchId || null;
+  document.getElementById('distinte-modal').classList.add('active');
+  const statusEl = document.getElementById('distinte-status');
+  const listEl = document.getElementById('distinte-list');
+  distinteUrls.forEach(u => URL.revokeObjectURL(u));
+  distinteUrls = [];
+  listEl.innerHTML = '';
+  try {
+    const list = await allDistinte(state.distinteMatchId);
+    statusEl.textContent = list.length
+      ? 'Copia su Drive in "Distinte definitive".'
+        + (distinteUploadError && list.some(d => !d.driveAt) ? ' ⚠️ Invio non riuscito: ' + distinteUploadError : '')
+      : (state.distinteMatchId ? 'Nessuna foto conservata per questa partita.' : 'Nessuna foto conservata.');
+    listEl.innerHTML = list.map(d => {
+      const url = URL.createObjectURL(d.blob);
+      distinteUrls.push(url);
+      const t = distintaTitle(d);
+      const when = new Date(d.savedAt).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return `
+        <div class="distinta-item">
+          <img src="${url}" alt="Distinta ${escapeHtml(t.team)}">
+          <div class="meta">${escapeHtml(t.team)}<span>${escapeHtml(t.vs)}</span><span>${when}</span><span>${d.driveAt ? '☁️ Salvata su Drive' : '⏳ Da inviare a Drive'}</span></div>
+          <button class="modal-btn confirm" onclick="printDistinta('${d.id}')">🖨️ Stampa</button>
+          <button class="modal-btn cancel" onclick="shareDistinta('${d.id}')">📤 Condividi</button>
+          <button class="modal-btn cancel" onclick="removeDistinta('${d.id}')">Elimina</button>
+        </div>`;
+    }).join('');
+  } catch (e) {
+    statusEl.textContent = '❌ Archivio foto non disponibile: ' + (e && e.message || e);
+  }
+  if (!afterUpload) uploadDistinte();
+}
+
+async function printDistinta(id) {
+  const d = await distinteStore('readonly', st => st.get(id));
+  if (!d) return;
+  let area = document.getElementById('print-area');
+  if (!area) {
+    area = document.createElement('div');
+    area.id = 'print-area';
+    document.body.appendChild(area);
+  }
+  if (area.firstChild) URL.revokeObjectURL(area.firstChild.src);
+  const img = new Image();
+  img.src = URL.createObjectURL(d.blob);
+  area.replaceChildren(img);
+  await img.decode().catch(() => {});
+  window.print();
+}
+
+async function shareDistinta(id) {
+  const d = await distinteStore('readonly', st => st.get(id));
+  if (!d) return;
+  const name = 'Distinta_' + distintaTitle(d).team.replace(/[^A-Za-z0-9]+/g, '_') + '.jpg';
+  const file = new File([d.blob], name, { type: 'image/jpeg' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+async function removeDistinta(id) {
+  if (!confirm('Eliminare questa foto dal dispositivo? Un\'eventuale copia su Drive resta.')) return;
+  await distinteStore('readwrite', st => st.delete(id));
+  openDistinteModal(state.distinteMatchId);
+}
+
+async function removeDistinteOfMatch(matchId) {
+  try {
+    const list = await allDistinte(matchId);
+    await distinteStore('readwrite', st => { list.forEach(d => st.delete(d.id)); });
+  } catch (e) {}
+}
+
+const OCR_RETRY_DELAYS_MS = [2000, 5000];
+
+/* Invio di una richiesta OCR con nuovi tentativi se cade la rete (v3.54): su
+   iPad, al ritorno dalla fotocamera, la prima fetch puo' fallire ("Load failed").
+   Solo gli errori di rete si ritentano; le risposte del backend no. */
+async function postOcr(url, body, progressEl) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fetch(url, {
+        method: 'POST', mode: 'cors', redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: body
+      });
+    } catch (e) {
+      if (i >= OCR_RETRY_DELAYS_MS.length) throw e;
+      progressEl.textContent = '📶 Nessuna risposta, riprovo (' + (i + 2) + ' di '
+        + (OCR_RETRY_DELAYS_MS.length + 1) + ')...';
+      await new Promise(r => setTimeout(r, OCR_RETRY_DELAYS_MS[i]));
+    }
+  }
+}
+
 async function handleOcr(input, side) {
   const file = input.files[0];
   if (!file) return;
   const progressEl = document.getElementById('ocr-progress-' + side);
   progressEl.classList.add('active');
+  progressEl.textContent = '💾 Salvataggio della foto...';
+  await keepDistinta(file, side);
 
   const sheetsUrl = getSheetsUrl();
   if (!sheetsUrl) {
@@ -1613,13 +1855,7 @@ async function handleOcr(input, side) {
       + ' MB · preparazione ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s';
 
     progressEl.textContent = '🤖 Analisi distinta con Claude AI...';
-    const response = await fetch(sheetsUrl, {
-      method: 'POST',
-      mode: 'cors',
-      redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: body
-    });
+    const response = await postOcr(sheetsUrl, body, progressEl);
 
     const result = await response.json();
     applyOcrResult(result, side, progressEl);
@@ -1633,6 +1869,7 @@ async function handleOcr(input, side) {
           + ' · dopo ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s</span>' : '');
     setTimeout(() => progressEl.classList.remove('active'), 30000);
   }
+  uploadDistinte();
   input.value = '';
 }
 
@@ -1927,13 +2164,10 @@ async function pickDriveFile(fileId, fileName) {
       // immagine: stesso trattamento della foto scattata (insieme + strisce)
       progressEl.textContent = '⏳ Preparazione immagine (ritaglio e contrasto)...';
       const file = base64ToFile(data.dataBase64, data.mediaType, fileName);
+      await keepDistinta(file, side);
       const images = await prepareOcrImages(file);
       progressEl.textContent = '🤖 Analisi distinta con Claude AI...';
-      const res2 = await fetch(sheetsUrl, {
-        method: 'POST', mode: 'cors', redirect: 'follow',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'ocr', images: images })
-      });
+      const res2 = await postOcr(sheetsUrl, JSON.stringify({ action: 'ocr', images: images }), progressEl);
       applyOcrResult(await res2.json(), side, progressEl);
     } else {
       // PDF: già letto e interpretato dal backend
@@ -1944,6 +2178,7 @@ async function pickDriveFile(fileId, fileName) {
     progressEl.innerHTML = '❌ ' + humanOcrError(e.message || e);
     setTimeout(() => progressEl.classList.remove('active'), 30000);
   }
+  uploadDistinte();
 }
 
 /* File scelto dal dispositivo: foto in libreria/rullino, o PDF in File/Drive.
@@ -1956,6 +2191,7 @@ async function handleFilePick(input, side) {
   progressEl.classList.add('active');
   const sheetsUrl = getSheetsUrl();
   try {
+    await keepDistinta(file, side);   // i PDF sono esclusi: esistono gia' come file
     if (!sheetsUrl) throw new Error('Configura prima l\'URL del backend in Impostazioni');
     let body;
     if ((file.type || '').indexOf('pdf') >= 0) {
@@ -1973,11 +2209,7 @@ async function handleFilePick(input, side) {
       body = JSON.stringify({ action: 'ocr', images: images });
     }
     progressEl.textContent = '🤖 Analisi distinta con Claude AI...';
-    const res = await fetch(sheetsUrl, {
-      method: 'POST', mode: 'cors', redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: body
-    });
+    const res = await postOcr(sheetsUrl, body, progressEl);
     const result = await res.json();
     applyOcrResult(result, side, progressEl);
     saveOpponentDistinta(file, result, progressEl);
@@ -1986,6 +2218,7 @@ async function handleFilePick(input, side) {
     progressEl.innerHTML = '❌ ' + humanOcrError(e.message || e);
     setTimeout(() => progressEl.classList.remove('active'), 30000);
   }
+  uploadDistinte();
   input.value = '';
 }
 
@@ -5534,6 +5767,7 @@ window.addEventListener('beforeunload', () => { if (state.timer.running) stopTim
 // v3.45: la prima azione all'apertura dell'app e' scaricare le partite nuove da Sheets
 // (in background: la Home e' subito utilizzabile, senza rete non succede nulla)
 importFromSheets(true);
+uploadDistinte();   // foto di distinta rimaste da inviare a Drive
 </script>
 </body>
 </html>

@@ -107,7 +107,7 @@
 
 // Aggiornare ad OGNI modifica di questo file; il frontend la confronta con
 // BACKEND_MIN_VERSION di index.html.
-const BACKEND_VERSION = '6.7';
+const BACKEND_VERSION = '6.8';
 
 const SHEET_PARTITE = 'Partite';
 const SHEET_BACKUP = 'PartiteJSON';
@@ -152,6 +152,7 @@ function doPost(e) {
     if (payload.action === 'partite') return handlePartiteList();
     if (payload.action === 'partiteFull') return handlePartiteFull();
     if (payload.action === 'saveDistinta') return handleSaveDistinta(payload);
+    if (payload.action === 'saveDistintaDef') return handleSaveDistintaDef(payload);
     if (payload.action === 'voice' || payload.action === 'voicePoll' || payload.action === 'voiceAck') {
       return handleVoiceRequest(payload);
     }
@@ -596,6 +597,51 @@ function testSalvaDistinta() {
   if (out.ok && out.id) {
     DriveApp.getFileById(out.id).setTrashed(true);
     Logger.log('File di prova cestinato. Cartella: ' + resolveDistinteAvversarieFolder().getName());
+  }
+}
+
+// ============================================
+// DISTINTE DEFINITIVE SU DRIVE (v6.8)
+// ============================================
+// Tutte le foto di distinta conservate sull'app finiscono in
+//   My Drive / From Dropbox / CI Fiamma monza prima squadra / Distinte definitive
+// Il nome lo compone l'app (data e ora dello scatto, partita, squadra): un nuovo
+// invio della stessa foto trova lo stesso nome e non la duplica.
+//   action 'saveDistintaDef' + { name, dataBase64 }
+const DISTINTE_DEF_NAME = 'Distinte definitive';
+
+function resolveDistinteDefinitiveFolder() {
+  var props = PropertiesService.getScriptProperties();
+  var cached = props.getProperty('DISTINTE_DEF_FOLDER_ID');
+  if (cached) {
+    try {
+      var saved = DriveApp.getFolderById(cached);
+      if (!saved.isTrashed()) return saved;
+    } catch (e) { /* cartella rimossa: si ricerca */ }
+    props.deleteProperty('DISTINTE_DEF_FOLDER_ID');
+  }
+  var parents = resolveDistinteFolder().getParents();
+  if (!parents.hasNext()) throw new Error('Cartella madre di "Distinte" non trovata su Drive');
+  var parent = parents.next();
+  var it = parent.getFoldersByName(DISTINTE_DEF_NAME);
+  var folder = it.hasNext() ? it.next() : parent.createFolder(DISTINTE_DEF_NAME);
+  props.setProperty('DISTINTE_DEF_FOLDER_ID', folder.getId());
+  return folder;
+}
+
+function handleSaveDistintaDef(payload) {
+  try {
+    if (!payload.dataBase64) return jsonResponse({ ok: false, error: 'File mancante' });
+    var bytes = Utilities.base64Decode(payload.dataBase64);
+    if (bytes.length > DISTINTE_AVV_MAX_BYTES) return jsonResponse({ ok: false, error: 'File troppo grande (max 15 MB)' });
+    var name = String(payload.name || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 150) || 'distinta.jpg';
+    var folder = resolveDistinteDefinitiveFolder();
+    var same = folder.getFilesByName(name);
+    if (same.hasNext()) return jsonResponse({ ok: true, duplicate: true, name: name, folder: DISTINTE_DEF_NAME });
+    var file = folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', name));
+    return jsonResponse({ ok: true, duplicate: false, name: file.getName(), folder: DISTINTE_DEF_NAME, id: file.getId() });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: String(err.message || err) });
   }
 }
 
