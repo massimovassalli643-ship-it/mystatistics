@@ -1111,7 +1111,7 @@
 /* ==================== CONFIG ==================== */
 // Versione del frontend: va aggiornata ad OGNI modifica di index.html (vedi PROGRESS.md).
 // checkVersions() la confronta con quella online leggendo questa stessa riga.
-const APP_VERSION = '3.54';
+const APP_VERSION = '3.55';
 // Versione minima del backend (BACKEND_VERSION in backend/Code.gs) richiesta da questo frontend
 const BACKEND_MIN_VERSION = '6.8';
 const STORAGE_KEY = 'mystatistics_matches_v2';
@@ -1129,9 +1129,15 @@ const FIAMMA_STAFF = [
   { name: 'Luigi De Luca',      role: 'Assistente arbitro' },
   { name: 'Laura Redaelli',     role: 'Dirigente' },
   { name: 'Massimo Vassalli',   role: 'Dirigente' },
-  { name: 'Giacomo Gaggiani',   role: 'Allenatore' },
+  { name: 'Marco Silani',       role: 'Allenatore' },
   { name: 'Alessandro Monguzi', role: 'Vice allenatore' },
+  { name: 'Oliviero Gritti',    role: 'Direttore sportivo' },
 ];
+// Staff della squadra avversaria: non se ne conoscono i nomi; senza ruolo, in cronaca compare solo il nome
+const OPP_STAFF = [
+  { name: 'Mister', role: '' },
+];
+const staffOptions = team => team === ourSideOf(state.currentMatch, OUR_TEAM_NAME) ? FIAMMA_STAFF : OPP_STAFF;
 // Destinatario predefinito dei report (modificabile nella modale prima dell'invio)
 const REPORT_DEFAULT_TO = 'massimo.vassalli643@gmail.com';
 
@@ -2714,9 +2720,8 @@ function renderEventModalBody() {
       </div>`;
   } else if (type === 'yellow' || type === 'red' || type === 'penaltysave') {
     const playerSel = currentEventDraft.player ? `${currentEventDraft.player.num}|${currentEventDraft.player.name}` : null;
-    const isOurSide = state.currentMatch && currentEventDraft.team === ourSideOf(state.currentMatch, OUR_TEAM_NAME);
     const isStaff = !!currentEventDraft.isStaff;
-    if (type !== 'penaltysave' && isOurSide) {
+    if (type !== 'penaltysave') {
       body += `
         <div class="modal-field">
           <label class="modal-label">Soggetto</label>
@@ -2727,13 +2732,15 @@ function renderEventModalBody() {
         </div>`;
     }
     if (isStaff) {
-      const staffSel = currentEventDraft.player ? currentEventDraft.player.name : '';
+      const staffList = staffOptions(currentEventDraft.team);
+      // Con una sola voce (Mister avversario) è già scelta
+      const staffSel = currentEventDraft.player ? currentEventDraft.player.name : (staffList.length === 1 ? staffList[0].name : '');
       body += `
         <div class="modal-field">
           <label class="modal-label">Membro staff</label>
           <select class="modal-select" id="event-player">
             <option value="">— Seleziona —</option>
-            ${FIAMMA_STAFF.map(s => `<option value="${escapeHtml(s.name)}" ${staffSel === s.name ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.role)})</option>`).join('')}
+            ${staffList.map(s => `<option value="${escapeHtml(s.name)}" ${staffSel === s.name ? 'selected' : ''}>${escapeHtml(s.name)}${s.role ? ` (${escapeHtml(s.role)})` : ''}</option>`).join('')}
           </select>
         </div>`;
     } else {
@@ -2849,7 +2856,7 @@ function confirmEvent() {
     const pv = document.getElementById('event-player').value;
     if (!pv) { alert(type === 'penaltysave' ? 'Seleziona l\'atleta che ha parato' : 'Seleziona la calciatrice o il membro dello staff'); return; }
     if (currentEventDraft.isStaff) {
-      const staffMember = FIAMMA_STAFF.find(s => s.name === pv) || { name: pv, role: '' };
+      const staffMember = staffOptions(team).find(s => s.name === pv) || { name: pv, role: '' };
       currentEventDraft.player = { num: null, name: staffMember.name, role: staffMember.role };
       currentEventDraft.isStaff = true;
     } else {
@@ -2979,11 +2986,11 @@ function eventCardHtml(e, compact) {
     detail = e.shotResult === 'fuori' ? 'Fuori dallo specchio' : 'Nello specchio';
   } else if (e.type === 'yellow') {
     typeLabel = `🟨 Ammonizione · ${escapeHtml(teamName)}`;
-    if (e.isStaff) { detail = escapeHtml(e.player.name); subDetail = escapeHtml(e.player.role || 'Staff'); }
+    if (e.isStaff) { detail = escapeHtml(e.player.name); subDetail = escapeHtml(e.player.role || ''); }
     else detail = `${e.player.num ?? '?'} ${escapeHtml(e.player.name)}`;
   } else if (e.type === 'red') {
     typeLabel = `🟥 Espulsione · ${escapeHtml(teamName)}`;
-    if (e.isStaff) { detail = escapeHtml(e.player.name); subDetail = escapeHtml(e.player.role || 'Staff'); }
+    if (e.isStaff) { detail = escapeHtml(e.player.name); subDetail = escapeHtml(e.player.role || ''); }
     else detail = `${e.player.num ?? '?'} ${escapeHtml(e.player.name)}`;
   } else if (e.type === 'sub') {
     typeLabel = `🔄 Sostituzione · ${escapeHtml(teamName)}`;
@@ -3329,7 +3336,7 @@ function runVoiceCommand(c) {
 }
 
 /* v3.38: cartellini allo staff (v3.37) da voce: "giallo staff Redaelli", "rosso fiamma staff
-   Gaggiani". Senza la parola "staff" vale solo se il nome non e' in rosa ("giallo Gaggiani").
+   Silani". Senza la parola "staff" vale solo se il nome non e' in rosa ("giallo Silani").
    Lo staff e' sempre della Fiamma: un'avversaria con quel nome ("giallo Brugherio ...") non lo tocca. */
 function voiceStaffMatch(words) {
   if (!words.length) return null;
@@ -3471,7 +3478,7 @@ function resolveVoicePlayer(side, ref, role) {
 
 function eventPlainLabel(e) {
   const team = state.currentMatch[e.team].name;
-  const who = p => (p ? (e.isStaff && p.num == null ? p.name + ' (' + (p.role || 'staff') + ')' : (p.num ?? '?') + ' ' + p.name) : '');
+  const who = p => (p ? (e.isStaff && p.num == null ? p.name + (p.role ? ' (' + p.role + ')' : '') : (p.num ?? '?') + ' ' + p.name) : '');
   if (e.type === 'goal') {
     return (e.goalType === 'autogol' ? 'Autogol ' : 'Gol ') + team + ' · ' + who(e.scorer) +
       (e.goalType && e.goalType !== 'azione' && e.goalType !== 'autogol' ? ' su ' + e.goalType : '') +
@@ -3731,8 +3738,10 @@ function computeStaffStats(m) {
   const mat = m || state.currentMatch;
   const result = {};
   FIAMMA_STAFF.forEach(s => { result[s.name] = { name: s.name, role: s.role, yellows: 0, reds: 0 }; });
+  const ours = ourSideOf(mat, OUR_TEAM_NAME);
   (mat.events || []).forEach(e => {
     if (!e.isStaff || (e.type !== 'yellow' && e.type !== 'red')) return;
+    if (ours && e.team !== ours) return;
     const name = e.player && e.player.name;
     if (!name) return;
     if (!result[name]) result[name] = { name, role: (e.player.role || ''), yellows: 0, reds: 0 };

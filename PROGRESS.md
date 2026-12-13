@@ -20,7 +20,15 @@ del 25/05/2026, archiviato in OneDrive `MyStatistics/Docs/`.
 | Comandi vocali | Guida completa (scorciatoia Watch, frasi, checklist): `COMANDI_VOCALI.md`. Token in Script Property `VOICE_TOKEN` e nelle Impostazioni dell'iPad, **mai nel repository** |
 | Cartella distinte su Drive | `My Drive / From Dropbox / CI Fiamma monza prima squadra / Distinte` (letta dal backend, ID in Script Property `DISTINTE_FOLDER_ID`) |
 
-## Stato attuale: v3.54 + backend v6.8 - Foto delle distinte conservate (anche su Drive) e stampabili; nuovi tentativi OCR (12/12/2026)
+## Stato attuale: v3.55 + backend v6.8 - Cartellino al Mister avversario (13/12/2026)
+
+- In Ammonizione ed Espulsione il "Soggetto" Calciatrice / **Staff** ora c'è anche per la squadra avversaria: lo staff contiene solo **Mister** (costante `OPP_STAFF`), già selezionato. In cronaca compare solo "Mister", senza ruolo.
+- Il riquadro "Staff Fiamma Monza" del riepilogo conta solo i cartellini della Fiamma; quello del Mister avversario compare nella cronaca e nei totali degli eventi.
+- **Staff Fiamma** (`FIAMMA_STAFF`): Marco Silani (Allenatore) al posto di Giacomo Gaggiani; aggiunto Oliviero Gritti (Direttore sportivo). I vecchi cartellini a Gaggiani restano nelle rispettive partite. A voce "giallo Gritti" va all'atleta Gritti: per Oliviero serve "giallo staff Gritti".
+- Solo frontend, `Code.gs` invariato. Il Mister avversario non si assegna da Apple Watch (come prima, a voce lo staff è solo Fiamma).
+- **Provato** nel browser del PC; **non provato** su iPad. **Pubblicata** il 13/12/2026 (push su `main`).
+
+## Stato precedente: v3.54 + backend v6.8 - Foto delle distinte conservate (anche su Drive) e stampabili; nuovi tentativi OCR (12/12/2026)
 
 ### Foto delle distinte
 - Ogni foto (Scatta foto, Libreria foto, immagine da Drive; non i PDF) viene conservata sul dispositivo in IndexedDB (`mystatistics_distinte`), **prima** della lettura OCR, quindi anche se la lettura fallisce. Copia ridotta a 2400 px, JPEG.
@@ -230,6 +238,7 @@ gol di tutte le giocatrici + autogol dell'avversaria (dagli eventi). Già implem
 **3 — Staff con cartellini (Fiamma Monza)**
 - **Costante `FIAMMA_STAFF`**: Luigi De Luca (Assistente arbitro), Laura Redaelli (Dirigente),
   Massimo Vassalli (Dirigente), Giacomo Gaggiani (Allenatore), Alessandro Monguzi (Vice allenatore).
+  (Dalla v3.55: Marco Silani al posto di Giacomo Gaggiani, più Oliviero Gritti, Direttore sportivo.)
 - **Form evento**: per ammonizione/espulsione sulla nostra squadra compare il toggle
   **Calciatrice | Staff**; se Staff si seleziona il membro dal menu (nome + ruolo).
 - **Modello evento**: `isStaff: true`, `player: { num: null, name, role }`.
@@ -1489,7 +1498,7 @@ rowsCounted 20, 5 immagini ricevute, ~15 s, 8.7k token input.
 | `DISTINTA_MAX_EDGE` / `DISTINTA_JPEG_QUALITY` | 2400 / 0.85 | dimensione e qualità della foto di distinta conservata |
 | `DISTINTE_DEF_NAME` (`Code.gs`) | Distinte definitive | cartella Drive delle foto di distinta (ID in cache nella Script Property `DISTINTE_DEF_FOLDER_ID`) |
 | `OCR_RETRY_DELAYS_MS` | 2 s, 5 s | attese prima dei nuovi tentativi se la richiesta OCR cade per la rete |
-| `APP_VERSION` | 3.54 | versione del frontend, da aggiornare ad ogni modifica di `index.html` |
+| `APP_VERSION` | 3.55 | versione del frontend, da aggiornare ad ogni modifica di `index.html` |
 | `GS_WINDOWS` | 3, 5, 10 | soglie (minuti) dei "gol ravvicinati" nella dashboard; predefinita 5 (`gsWindow`) |
 | `GS_MIN_FORM` / `GS_SMALL_FORM` | 30 / 60 | minuti minimi per confrontare una formazione / sotto i quali compare "campione piccolo" |
 | `GS_MIN_PLAYER` / `GS_SMALL_PLAYER` | 60 / 180 | come sopra, per le singole calciatrici |
@@ -1517,6 +1526,8 @@ rowsCounted 20, 5 immagini ricevute, ~15 s, 8.7k token input.
 ## Changelog
 | Data | Modifica |
 |------|----------|
+| 13/12/2026 | Frontend v3.55: staff Fiamma, Marco Silani al posto di Giacomo Gaggiani, aggiunto Oliviero Gritti |
+| 13/12/2026 | Frontend v3.55: cartellino giallo/rosso anche allo staff avversario (Mister); costante `OPP_STAFF` |
 | 12/12/2026 | Frontend v3.54 + backend v6.8: copia delle foto di distinta su Drive in "Distinte definitive" |
 | 12/12/2026 | Frontend v3.54: foto delle distinte conservate sul dispositivo e stampabili (📋 Distinte) |
 | 12/12/2026 | Frontend v3.54: la lettura distinta ritenta fino a 2 volte se la rete cade (errore visto ancora con "Scatta foto"). Solo frontend, `Code.gs` invariato |
@@ -1610,6 +1621,7 @@ da solo. Nei mockup è già così.
 Nessuna modifica al codice finché Max non scegle la direzione.
 
 ## Roadmap / backlog
+- [ ] (v3.55, pubblicata il 13/12/2026) Provare dall'iPad il cartellino al Mister avversario
 - [ ] (v6.8 pubblicata il 12/12/2026) Controllare dall'iPad che una foto arrivi in "Distinte definitive"
 - [ ] v3.54 su iPad: fotografare una distinta con "Scatta foto", poi 📋 Distinte → Stampa (anche dall'app sulla schermata Home) e Condividi
 - [ ] **v3.52 + backend v6.6**: backend pubblicato (02/12/2026); app online (02/12/2026); manca la prova su iPad (Wi-Fi spento, 2-3 comandi dal Watch, oltre 2 minuti, riaccendere e recuperare)
